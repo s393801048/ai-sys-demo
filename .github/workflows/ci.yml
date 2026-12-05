@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check plugin manifests
+        run: python3 scripts/check-manifests.py
+
+      - name: Ensure Rust toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+
+      - name: Detect workspace crates
+        id: ws
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, subprocess
+          data = json.loads(subprocess.check_output(
+              ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+              cwd="src",
+          ))
+          print("has_crates=" + ("true" if data.get("workspace_members") else "false"))
+          PY
+
+      - name: Format check
+        if: steps.ws.outputs.has_crates == 'true'
+        working-directory: src
+        run: cargo fmt --all --check
+
+      - name: Clippy lint
+        if: steps.ws.outputs.has_crates == 'true'
+        working-directory: src
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        if: steps.ws.outputs.has_crates == 'true'
+        working-directory: src
+        run: cargo test --all
